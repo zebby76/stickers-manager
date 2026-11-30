@@ -82,10 +82,6 @@ jobs:
           VALIDATE_PHP_PHPCS: false
           VALIDATE_PHP_PHPSTAN: false
           VALIDATE_PHP_PSALM: false
-          # Off until the image workflows are aligned with the other image repositories
-          # (the next pull request rewrites docker.yml and removes release.yml): its findings
-          # are fixed there, then it is turned back on.
-          VALIDATE_GITHUB_ACTIONS_ZIZMOR: false
           # biome.json leaves out assets/vendor (third-party, minified) and the CSRF
           # controller the Symfony recipe generates (it writes the CSRF cookie by design).
           # .editorconfig-checker.json leaves the indentation width to Prettier: a YAML

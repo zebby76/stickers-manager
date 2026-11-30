@@ -127,17 +127,25 @@ micro-cache, rate limiting and the OpenTelemetry extension by default.
 - **`ci.yml`** — on every push/PR to `main`: lint (Twig / container / YAML) and the
   PHPUnit suite, inside `base-php:8.5-cli-dev` with a PostgreSQL service.
 - **`docker.yml`** — builds images with `docker buildx bake` and publishes to
-  **`zebby76/stickers-manager`**. Each architecture is built **in parallel on a
-  native runner** (`ubuntu-24.04` for amd64, `ubuntu-24.04-arm` for arm64 — no QEMU),
-  pushed *by digest*, then the digests are merged into a multi-arch manifest
-  (GHA cache + SBOM + provenance):
-  - **pull request** → validation build, no push;
-  - **push to `main`** → `:snapshot` / `:snapshot-dev`;
-  - **tag `X.Y.Z`** → `:X.Y.Z` / `:X.Y.Z-dev`;
-  - **workflow_dispatch** → manual version.
+  **`zebby76/stickers-manager`**, the same way as the other image repositories (base-php
+  is the reference). Each architecture is built on a **native runner** (no QEMU):
+  - **pull request** → amd64, with the layer cache; the image is loaded and the **image
+    test suite** (`test/tests.bats`) runs on it;
+  - **merge to `main`** → amd64, writes the layer cache; nothing is published;
+  - **tag `X.Y.Z`** (or a dispatch with a version) → amd64 and arm64 **without the cache**,
+    pushed by digest; the suite runs on the pushed image, and only then are `:X.Y.Z` and
+    `:X.Y.Z-dev` created;
+  - files that do not reach the image (docs, Markdown, the lint and release tooling) build
+    nothing.
 
-  No `:latest` is published: production pulls a version tag and local pulls `snapshot`,
-  so nothing consumes it.
+  No `:latest` is published: production pulls a version tag. `:snapshot` is a local name
+  (`make build-image`), never pushed.
+
+  The image suite starts the production image against PostgreSQL and Redis
+  (`test/compose.yaml`) and checks the boot migrations, the login page and its assets, that
+  the files outside `public/` are not served, that the code is root's and read-only, and
+  that the image runs with a read-only root file system and under an arbitrary uid. Run it
+  locally with `make build-image test-image`.
 
   After push, images are **signed with cosign** (keyless / OIDC) and **scanned with
   Trivy** (SARIF uploaded to the *Security* tab). Verify a signature:

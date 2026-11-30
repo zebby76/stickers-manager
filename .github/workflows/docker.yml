@@ -7,79 +7,121 @@ concurrency:
   cancel-in-progress: true
   group: ${{ github.workflow }}-${{ github.ref }}
 
+# The same model as the other image repositories (base-php is the reference):
+#   pull request  builds amd64 with the cache, loads the image, runs the image suite
+#   merge         builds amd64 with the cache and writes it; no suite, nothing published
+#   release       (a tag, or a dispatch with a version) builds amd64 and arm64 without the
+#                 cache, pushes by digest, runs the suite on the pushed image, then tags,
+#                 signs and scans it
+# Files that do not reach the image build nothing (paths-ignore); a tag always builds.
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - "[0-9]+.[0-9]+.[0-9]+*"
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "renovate.json"
+      - ".github/*.sh"
+      - ".github/*.mk"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/cleanup-runs.yml"
+      - ".github/workflows/lint.yaml"
+      - ".github/workflows/renovate.yml"
+  push:
+    branches:
+      - main
+    # A tag always builds: paths-ignore filters branch pushes only.
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "renovate.json"
+      - ".github/*.sh"
+      - ".github/*.mk"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/cleanup-runs.yml"
+      - ".github/workflows/lint.yaml"
+      - ".github/workflows/renovate.yml"
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Image version/tag (e.g. 1.2.3). Empty → snapshot."
+        description: "Image version to build and publish (e.g. 1.2.3), from its tag."
         required: false
         type: string
+
+permissions:
+  contents: read
 
 env:
   DOCKER_IMAGE_NAME: zebby76/stickers-manager
 
 jobs:
-  # ── Compute build params + the platforms matrix (from the bake file) ──────────
   prepare:
     runs-on: ubuntu-24.04
     outputs:
       push: ${{ steps.vars.outputs.push }}
-      sbom: ${{ github.event_name != 'pull_request' }}
-      provenance: ${{ github.event_name != 'pull_request' }}
+      merge: ${{ steps.vars.outputs.merge }}
+      ref: ${{ steps.vars.outputs.ref }}
       tag: ${{ steps.vars.outputs.tag }}
-      latest: ${{ steps.vars.outputs.latest }}
       platforms: ${{ steps.matrix.outputs.platforms }}
       metadata: ${{ steps.matrix.outputs.metadata }}
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Compute build parameters
+      - name: Decide what this run builds
         id: vars
+        shell: bash
         run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            echo "tag=${{ github.ref_name }}" >> "${GITHUB_OUTPUT}"
-          elif [ -n "${{ inputs.version }}" ]; then
-            echo "tag=${{ inputs.version }}" >> "${GITHUB_OUTPUT}"
-          else
-            echo "tag=snapshot" >> "${GITHUB_OUTPUT}"
+          push=false merge=false ref="" tag=snapshot
+          if [ "${REF_TYPE}" = tag ]; then
+            push=true tag="${REF_NAME}"
+          elif [ "${EVENT}" = workflow_dispatch ] && [ -n "${VERSION}" ]; then
+            push=true ref="${VERSION}" tag="${VERSION}"
+          elif [ "${EVENT}" = push ]; then
+            merge=true
           fi
-          # Push on tags, on main, or on manual dispatch — never on pull requests.
-          [ "${{ github.event_name }}" = "pull_request" ] \
-            && echo "push=false" >> "${GITHUB_OUTPUT}" \
-            || echo "push=true"  >> "${GITHUB_OUTPUT}"
-          # No `latest` tag: prod pulls a version tag (1.5.x), local pulls `snapshot`,
-          # so nothing consumes `latest` — and publishing it from both the main and
-          # tag builds raced non-deterministically. Each build only gets its own tag.
-          echo "latest=false" >> "${GITHUB_OUTPUT}"
+          {
+            echo "push=${push}"
+            echo "merge=${merge}"
+            echo "ref=${ref}"
+            echo "tag=${tag}"
+          } | tee -a "${GITHUB_OUTPUT}"
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version }}
 
+      # A release builds every platform of the bake file; a pull request and a merge build
+      # amd64 only: arm64 is published, so it is built and tested by every release.
       - name: Build the platforms matrix
         id: matrix
+        shell: bash
         run: |
           set -e
           METADATA="$(docker buildx bake --print | jq -c)"
+          platforms='["linux/amd64"]'
+          [ "${PUSH}" = true ] && platforms="$(jq -c 'first(.target[]) | .platforms' <<<"${METADATA}")"
           {
             echo "metadata=${METADATA}"
-            echo "platforms=$(jq -c 'first(.target[]) | .platforms' <<< "${METADATA}")"
-          } >> "${GITHUB_OUTPUT}"
+            echo "platforms=${platforms}"
+          } >>"${GITHUB_OUTPUT}"
         env:
-          DOCKER_IMAGE_NAME: ${{ env.DOCKER_IMAGE_NAME }}
+          PUSH: ${{ steps.vars.outputs.push }}
           DOCKER_IMAGE_TAG: ${{ steps.vars.outputs.tag }}
-          DOCKER_IMAGE_LATEST: ${{ steps.vars.outputs.latest }}
+          DOCKER_IMAGE_LATEST: "false"
           GIT_HASH: ${{ github.sha }}
 
-  # ── Build each platform on its native runner (no QEMU), push by digest ────────
+  # Builds once and tests that build: the suite runs on the image just loaded (pull
+  # request) or just pushed by digest (release), never on a second build.
   build:
     needs: prepare
     runs-on: ${{ startsWith(matrix.platform, 'linux/arm') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -94,14 +136,16 @@ jobs:
     steps:
       - name: Prepare platform slug
         id: prepare
-        run: |
-          platform="${{ matrix.platform }}"
-          echo "slug=${platform//\//-}" >> "${GITHUB_OUTPUT}"
+        shell: bash
+        run: echo "slug=${PLATFORM//\//-}" >>"${GITHUB_OUTPUT}"
+        env:
+          PLATFORM: ${{ matrix.platform }}
 
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -124,7 +168,12 @@ jobs:
       - name: Build application (Composer + assets)
         run: make build-app
 
-      - name: Bake (push by digest)
+      # The layer cache is main's, and only a merge writes it. A release is built from
+      # scratch: the cache is keyed on the instruction, not on what it installs, so a cached
+      # layer would publish last week's packages again. On the push path the tags are
+      # removed (the push job creates them); on the load path the image takes the name the
+      # suite runs (test/compose.yaml).
+      - name: Bake
         id: build
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7
         with:
@@ -134,31 +183,53 @@ jobs:
             prd
             dev
           pull: true
-          load: ${{ !fromJson(needs.prepare.outputs.push) }}
-          sbom: ${{ fromJson(needs.prepare.outputs.sbom) }}
-          provenance: ${{ fromJson(needs.prepare.outputs.provenance) }}
-          # Drop tags (digests are merged later) and pin to this one platform.
+          no-cache: ${{ fromJson(needs.prepare.outputs.push) }}
+          load: ${{ !fromJson(needs.prepare.outputs.push) && !fromJson(needs.prepare.outputs.merge) }}
+          sbom: ${{ fromJson(needs.prepare.outputs.push) }}
+          provenance: ${{ fromJson(needs.prepare.outputs.push) }}
           set: |
-            *.tags=
+            prd.tags=${{ !fromJson(needs.prepare.outputs.push) && format('{0}:snapshot', env.DOCKER_IMAGE_NAME) || '' }}
+            dev.tags=${{ !fromJson(needs.prepare.outputs.push) && format('{0}:snapshot-dev', env.DOCKER_IMAGE_NAME) || '' }}
             *.platform=${{ matrix.platform }}
-            prd.cache-from=type=gha,scope=prd-${{ steps.prepare.outputs.slug }}
-            prd.cache-to=type=gha,scope=prd-${{ steps.prepare.outputs.slug }},mode=max,ignore-error=true
-            dev.cache-from=type=gha,scope=dev-${{ steps.prepare.outputs.slug }}
-            dev.cache-to=type=gha,scope=dev-${{ steps.prepare.outputs.slug }},mode=max,ignore-error=true
+            prd.cache-from=type=gha,scope=prd-main-${{ steps.prepare.outputs.slug }}
+            dev.cache-from=type=gha,scope=dev-main-${{ steps.prepare.outputs.slug }}
+            ${{ fromJson(needs.prepare.outputs.merge) && format('prd.cache-to=type=gha,scope=prd-main-{0},mode=max,ignore-error=true', steps.prepare.outputs.slug) || '' }}
+            ${{ fromJson(needs.prepare.outputs.merge) && format('dev.cache-to=type=gha,scope=dev-main-{0},mode=max,ignore-error=true', steps.prepare.outputs.slug) || '' }}
             ${{ fromJson(needs.prepare.outputs.push) && format('*.output=type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.DOCKER_IMAGE_NAME) || '' }}
         env:
-          DOCKER_IMAGE_NAME: ${{ env.DOCKER_IMAGE_NAME }}
           DOCKER_IMAGE_TAG: ${{ needs.prepare.outputs.tag }}
-          DOCKER_IMAGE_LATEST: ${{ needs.prepare.outputs.latest }}
+          DOCKER_IMAGE_LATEST: "false"
           GIT_HASH: ${{ github.sha }}
+
+      # The release gate: the suite runs on the image the push job will tag. A failure
+      # publishes no tag.
+      - name: Pull the pushed image for the suite
+        if: fromJson(needs.prepare.outputs.push)
+        shell: bash
+        run: |
+          digest=$(jq -r '."prd"."containerimage.digest"' <<<"${METADATA}")
+          docker pull --quiet "${DOCKER_IMAGE_NAME}@${digest}"
+          # A local name only, the one the suite runs: nothing is pushed under it.
+          docker tag "${DOCKER_IMAGE_NAME}@${digest}" "${DOCKER_IMAGE_NAME}:snapshot"
+        env:
+          METADATA: ${{ steps.build.outputs.metadata }}
+
+      - name: Install bats
+        if: ${{ !fromJson(needs.prepare.outputs.merge) }}
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bats
+
+      - name: Run the image test suite
+        if: ${{ !fromJson(needs.prepare.outputs.merge) }}
+        run: make test-image
 
       - name: Export digests
         if: fromJson(needs.prepare.outputs.push)
+        shell: bash
         run: |
           mkdir -p /tmp/metadata/prd /tmp/metadata/dev
-          prdDigest=$(jq -r '."prd"."containerimage.digest"' <<< "${METADATA}")
+          prdDigest=$(jq -r '."prd"."containerimage.digest"' <<<"${METADATA}")
           touch "/tmp/metadata/prd/${prdDigest#sha256:}"
-          devDigest=$(jq -r '."dev"."containerimage.digest"' <<< "${METADATA}")
+          devDigest=$(jq -r '."dev"."containerimage.digest"' <<<"${METADATA}")
           touch "/tmp/metadata/dev/${devDigest#sha256:}"
         env:
           METADATA: ${{ steps.build.outputs.metadata }}
@@ -181,7 +252,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # ── Merge per-arch digests into one tagged multi-arch manifest ───────────────
+  # Merges the per-platform digests into one tagged multi-arch manifest, then signs it.
   push:
     needs:
       - prepare
@@ -215,19 +286,22 @@ jobs:
 
       - name: Create & push manifest list
         working-directory: /tmp/metadata
+        shell: bash
         run: |
           set -x
           # shellcheck disable=SC2046,SC2086
           docker buildx imagetools create \
-            $(jq -cr '.target."${{ matrix.target }}".tags | map("-t " + .) | join(" ")' <<< "${METADATA}") \
+            $(jq -cr --arg t "${TARGET}" '.target[$t].tags | map("-t " + .) | join(" ")' <<<"${METADATA}") \
             $(printf "${DOCKER_IMAGE_NAME}@sha256:%s " *)
         env:
+          TARGET: ${{ matrix.target }}
           METADATA: ${{ needs.prepare.outputs.metadata }}
 
       - name: Resolve pushed digest
         id: digest
+        shell: bash
         run: |
-          tag="$(jq -cr '.target."${{ matrix.target }}".tags | first' <<< "${METADATA}")"
+          tag="$(jq -cr --arg t "${TARGET}" '.target[$t].tags | first' <<<"${METADATA}")"
           # The manifest list was pushed moments ago and the registry can answer an
           # inspect with no digest yet (read-after-write). Retry, then fail loudly:
           # passing an empty digest through produced a bare "name@", which failed in
@@ -248,20 +322,25 @@ jobs:
             exit 1
           fi
           echo "resolved ${tag} -> ${digest}"
-          echo "ref=${DOCKER_IMAGE_NAME}@${digest}" >> "${GITHUB_OUTPUT}"
+          echo "ref=${DOCKER_IMAGE_NAME}@${digest}" >>"${GITHUB_OUTPUT}"
         env:
+          TARGET: ${{ matrix.target }}
           METADATA: ${{ needs.prepare.outputs.metadata }}
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign image (keyless, OIDC)
-        run: cosign sign --yes "${{ steps.digest.outputs.ref }}"
+        run: cosign sign --yes "${REF}"
+        env:
+          REF: ${{ steps.digest.outputs.ref }}
 
       - name: Inspect image
-        run: docker buildx imagetools inspect "${{ steps.digest.outputs.ref }}"
+        run: docker buildx imagetools inspect "${REF}"
+        env:
+          REF: ${{ steps.digest.outputs.ref }}
 
-  # ── Vulnerability scan of the published prod image (Trivy → Security tab) ─────
+  # Vulnerability scan of the published prod image (Trivy → Security tab).
   scan:
     needs:
       - prepare

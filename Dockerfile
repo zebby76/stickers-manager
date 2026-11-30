@@ -18,17 +18,30 @@ COPY . /tmpfs
 RUN mv /tmpfs/.docker /bootstrap \
  && mkdir -p /app/src \
  && mv /tmpfs /app/src/stickers \
- && rm -rf /app/src/stickers/var/* /app/src/stickers/.git
+ && rm -rf /app/src/stickers/var /app/src/stickers/.git \
+ && chmod -R u=rwX,go=rX /bootstrap /app/src
 
 # —— Runtime (prod) ————————————————————————————————————————————————————————————
 FROM docker.io/smalswebtech/base-php:8.5-nginx@sha256:d05af5b9886f33cce16a3dcbb0019e2c58ea8631431207df676e29f8e455fb0a AS prd
 
 USER root
 
+# The code and the templates are root's, and read-only for the runtime user: an
+# OpenShift uid runs in group 0 and must not be able to rewrite them (the contract of
+# the base-php images, docs/child-images.md). Only /app/src is copied: copying /app
+# replaced the writable /app/var and /app/tmp of the base image.
 # .docker overlay → /opt (nginx vhost .tmpl + entrypoint setup script)
-COPY --from=builder --chmod=775 --chown=1001:0 /bootstrap/ /opt/
+COPY --from=builder --chown=root:0 /bootstrap/ /opt/
 # application code → /app/src/stickers
-COPY --from=builder --chmod=775 --chown=1001:0 /app/ /app/
+COPY --from=builder --chown=root:0 /app/src/ /app/src/
+
+# Symfony writes its cache, logs and shared data under /app/var, the writable path of
+# base-php (an emptyDir or a tmpfs in production), not into the code: the root file
+# system can be read-only (Symfony 8 reads these four variables).
+ENV APP_CACHE_DIR=/app/var/stickers/cache \
+    APP_BUILD_DIR=/app/var/stickers/cache \
+    APP_LOG_DIR=/app/var/stickers/log \
+    APP_SHARE_DIR=/app/var/stickers/share
 
 ENV APP_ENV=prod \
     APP_DEBUG=0 \
@@ -54,8 +67,14 @@ FROM docker.io/smalswebtech/base-php:8.5-nginx-dev@sha256:59308a8cccce1aee29b604
 
 USER root
 
-COPY --from=builder --chmod=775 --chown=1001:0 /bootstrap/ /opt/
-COPY --from=builder --chmod=775 --chown=1001:0 /app/ /app/
+COPY --from=builder --chown=root:0 /bootstrap/ /opt/
+COPY --from=builder --chown=root:0 /app/src/ /app/src/
+
+# Same as prd: Symfony writes under /app/var, not into the code.
+ENV APP_CACHE_DIR=/app/var/stickers/cache \
+    APP_BUILD_DIR=/app/var/stickers/cache \
+    APP_LOG_DIR=/app/var/stickers/log \
+    APP_SHARE_DIR=/app/var/stickers/share
 
 ENV APP_ENV=dev \
     APP_DEBUG=1 \

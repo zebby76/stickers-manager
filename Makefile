@@ -4,7 +4,7 @@
 
 .DEFAULT_GOAL := help
 .PHONY: help build-app build-image bake up down restart ps logs \
-	composer install console cc diff migrate fixtures db-reset db-shell shell test
+	composer install console cc diff migrate fixtures db-reset db-shell shell test test-image
 
 # —— Config ———————————————————————————————————————————————————————————————————
 POSTGRES_USER ?= stickers
@@ -91,6 +91,10 @@ db-shell: ## psql shell into the database
 ## —— Shells / tests ———————————————————————————————————————————————————————————
 shell: ## Interactive shell in the cli-dev tooling container
 	$(DEV) bash
+
+test-image: ## Run the image test suite (test/tests.bats) on zebby76/stickers-manager:snapshot, as built or pulled
+	@command -v bats >/dev/null || { echo "bats is required: https://github.com/bats-core/bats-core" >&2; exit 1; }
+	@bats test/tests.bats
 
 test: ## Run the test suite (APP_ENV=test)
 	APP_ENV=test $(DEV_DB) php bin/phpunit

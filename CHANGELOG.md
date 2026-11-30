@@ -12,6 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.4]
+
+### Changed
+
+- update base-php image (#29).
+- pin dependencies (#30).
+- update composer (#31).
+- **base-php images updated** to their latest published digests.
+
+### Fixed
+
+- **The image honours the base-php contract** (#32): the code and the templates belong to
+  root and are read-only (they were the runtime user's and writable by group 0), and
+  Symfony writes its cache, logs and share directory under `/app/var/stickers` instead of
+  the code tree, so the container runs with a read-only root file system. A new image
+  test suite (`test/tests.bats`) gates every release.
+
 ## [1.10.3] - 2026-11-27
 
 ### Security

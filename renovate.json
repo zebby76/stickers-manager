@@ -1,6 +1,6 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-    "description": "Base images, Composer and GitHub Actions. Run from .github/workflows/renovate.yml.",
+    "description": "Base images, Composer and GitHub Actions. Run from .github/workflows/renovate.yml. Composer resolves with PHP 8.5, the PHP of the base-php image (constraints): left free, Renovate took the newest PHP (8.6) and the lock file update failed.",
     "extends": [
         "config:recommended",
         ":semanticCommits",
@@ -8,6 +8,9 @@
         "helpers:pinGitHubActionDigests"
     ],
     "enabledManagers": ["dockerfile", "composer", "github-actions"],
+    "constraints": {
+        "php": "8.5.*"
+    },
     "timezone": "Europe/Brussels",
     "prHourlyLimit": 0,
     "prConcurrentLimit": 10,

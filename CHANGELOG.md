@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.5]
+
+### Changed
+
+- update Composer dependencies (#34): OpenTelemetry SDK 1.19 and OTLP exporter 1.7, PWA bundle 1.6,
+  PHPUnit 13.5.
+- Renovate 45 and its GitHub Action v48, tooling only (#35, #36).
+
 ## [1.10.4]
 
 ### Changed

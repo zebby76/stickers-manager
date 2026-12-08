@@ -39,7 +39,9 @@
             "schedule": ["on monday"]
         },
         {
+            "description": "The Actions and Renovate itself do not reach the image: typed ci, they stay out of CHANGELOG.md, which keeps the chore(deps) titles here. Those titles (\"docker tag\", \"github-action\") also failed its lint at every release.",
             "matchManagers": ["github-actions"],
+            "semanticCommitType": "ci",
             "groupName": "github-actions",
             "schedule": ["on monday"]
         },

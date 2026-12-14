@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.6]
+
+nginx 1.30.9 in the base-php image, which fixes six CVEs. The application is unchanged.
+
+### Changed
+
+- **base-php images updated** to their latest published digests.
+
 ## [1.10.5]
 
 ### Changed

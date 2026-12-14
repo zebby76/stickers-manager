@@ -9,7 +9,7 @@
 # digest shows it. Renovate updates them (see renovate.json).
 
 # —— Builder: lay out the app at /app/src/stickers and the .docker overlay ——————
-FROM docker.io/smalswebtech/base-php:8.5-cli-dev@sha256:0196bde9b32a1767493e18f798e86fd2611dfb6237b65abef971b84adc901200 AS builder
+FROM docker.io/smalswebtech/base-php:8.5-cli-dev@sha256:051c664d6ee61a716037665f67a9af5a3362f1cb2930631d3e09489dda6098a9 AS builder
 
 USER root
 
@@ -22,7 +22,7 @@ RUN mv /tmpfs/.docker /bootstrap \
  && chmod -R u=rwX,go=rX /bootstrap /app/src
 
 # —— Runtime (prod) ————————————————————————————————————————————————————————————
-FROM docker.io/smalswebtech/base-php:8.5-nginx@sha256:d05af5b9886f33cce16a3dcbb0019e2c58ea8631431207df676e29f8e455fb0a AS prd
+FROM docker.io/smalswebtech/base-php:8.5-nginx@sha256:b5575ab4ec488e57e36cce4811bfcd35a261437c66ce2da7dd0949efeae0626a AS prd
 
 USER root
 
@@ -63,7 +63,7 @@ HEALTHCHECK --start-period=10s --interval=10s --timeout=3s --retries=5 \
     CMD [ "$(supervisorctl -c /opt/etc/supervisord.conf status php-fpm nginx | grep -c RUNNING)" -eq 2 ] || exit 1
 
 # —— Runtime (dev) —————————————————————————————————————————————————————————————
-FROM docker.io/smalswebtech/base-php:8.5-nginx-dev@sha256:59308a8cccce1aee29b604f980918f4e95dbca426ff6808e20ef5253f84d8898 AS dev
+FROM docker.io/smalswebtech/base-php:8.5-nginx-dev@sha256:2d4ac10ad328749722391582517ffc278d542caeb5a50011b079c13b046804d3 AS dev
 
 USER root
 

@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.7]
+
+Symfony 8.2.2, ux-turbo 3.9.1 and Guzzle 8.8.0, which fix the security advisories of December 2026.
+
+### Fixed
+
+- `deps`: Symfony 8.2.2 (security) (#42).
+
 ## [1.10.6]
 
 nginx 1.30.9 in the base-php image, which fixes six CVEs. The application is unchanged.

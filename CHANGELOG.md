@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.8]
+
+PHP 8.5.14 in the base-php image and Guzzle 8.8.1, two security updates. The new base also lets
+nginx start on a Raspberry Pi 5 (16 KiB memory pages) without `PHP_METRICS_ENABLED=false`.
+
+### Changed
+
+- **base-php images updated** to their latest published digests.
+
+### Fixed
+
+- `deps`: base-php 8.5.14 and Guzzle 8.8.1 (security) (#43).
+
 ## [1.10.7]
 
 Symfony 8.2.2, ux-turbo 3.9.1 and Guzzle 8.8.0, which fix the security advisories of December 2026.

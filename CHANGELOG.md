@@ -12,6 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.9]
+
+Twig 3.32.1, which fixes four security advisories. The base image does not change.
+
+### Changed
+
+- update Composer dependencies (#40, #44): OpenTelemetry SDK 1.21 and OTLP exporter 1.8, PWA bundle
+  1.6.2, reset-password bundle 1.27, PHPUnit 13.5.6.
+
+### Security
+
+- **Twig 3.32.1**, up from 3.31.1: CVE-2026-156285, CVE-2026-156286, CVE-2026-156287 and
+  CVE-2026-156288 (#44).
+
 ## [1.10.8]
 
 PHP 8.5.14 in the base-php image and Guzzle 8.8.1, two security updates. The new base also lets
